@@ -36,11 +36,13 @@ Currency = Annotated[
 Description = Annotated[str | None, Field(default=None, max_length=500)]
 
 
-class Request(BaseModel):
+class RequestModel(BaseModel):
+    """Strict base for request bodies: unknown fields are rejected, instances are frozen."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class OpenAccountRequest(Request):
+class OpenAccountRequest(RequestModel):
     name: str = Field(min_length=1, max_length=200)
     currency: Currency
     allow_negative: bool = Field(
@@ -48,7 +50,7 @@ class OpenAccountRequest(Request):
     )
 
 
-class TransferRequest(Request):
+class TransferRequest(RequestModel):
     source_account_id: uuid.UUID
     destination_account_id: uuid.UUID
     amount: PositiveAmount
@@ -56,27 +58,27 @@ class TransferRequest(Request):
     description: Description = None
 
 
-class PostingIn(Request):
+class PostingIn(RequestModel):
     account_id: uuid.UUID
     amount: SignedAmount
     currency: Currency
 
 
-class ManualEntryRequest(Request):
+class ManualEntryRequest(RequestModel):
     postings: list[PostingIn] = Field(min_length=2, max_length=100)
     description: Description = None
 
 
-class ReverseRequest(Request):
+class ReverseRequest(RequestModel):
     description: Description = None
 
 
-class RefundRequest(Request):
+class RefundRequest(RequestModel):
     amount: PositiveAmount | None = Field(default=None, description="Omit to refund the rest")
     description: Description = None
 
 
-class AuthorizeHoldRequest(Request):
+class AuthorizeHoldRequest(RequestModel):
     source_account_id: uuid.UUID
     destination_account_id: uuid.UUID
     amount: PositiveAmount
@@ -85,7 +87,7 @@ class AuthorizeHoldRequest(Request):
     expires_at: datetime | None = None
 
 
-class CaptureHoldRequest(Request):
+class CaptureHoldRequest(RequestModel):
     amount: PositiveAmount | None = Field(default=None, description="Omit to capture in full")
 
 
