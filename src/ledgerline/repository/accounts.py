@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 
-from sqlalchemy import BigInteger, RowMapping, column, func, insert, select, update, values
+from sqlalchemy import BigInteger, RowMapping, column, func, insert, select, text, update, values
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,20 +47,33 @@ async def get_account(session: AsyncSession, account_id: uuid.UUID) -> AccountRe
     return _to_record(row) if row else None
 
 
+# Advisory keys are taken in key order, so the order is global and deadlock-free.
+_ADVISORY_LOCKS = text(
+    "SELECT pg_advisory_xact_lock(k) FROM ("
+    " SELECT DISTINCT hashtextextended(id::text, 0) AS k"
+    " FROM unnest(CAST(:ids AS uuid[])) AS id ORDER BY k) AS keys"
+)
+
+
 async def lock_accounts(
     session: AsyncSession, account_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, AccountRecord]:
-    """``SELECT ... FOR NO KEY UPDATE`` the accounts, locking rows in ascending id order.
+    """Lock accounts for a balance change; returns their current state.
 
-    Postgres places the LockRows node above the Sort, so rows are locked in ``ORDER BY``
-    order. Every code path that locks several accounts goes through here, which gives a
-    single global lock order and therefore no lock-order deadlocks between transfers.
+    1. ``pg_advisory_xact_lock`` per account, in key order. Advisory locks wait in a FIFO
+       queue on a *stable* key. Row-lock waiters lose their queue position whenever the
+       row is updated (each UPDATE creates a new tuple version), which under a hot
+       account produced multi-second p99 starvation; see README "Performance".
+    2. ``SELECT ... ORDER BY id FOR NO KEY UPDATE``: the row locks are what actually
+       guarantee correctness, also against writers that skip step 1. Postgres places
+       LockRows above the Sort, so rows are locked in id order. ``NO KEY UPDATE`` rather
+       than ``FOR UPDATE`` because we never change the key, so it does not block the
+       ``KEY SHARE`` locks that FK checks take for postings inserted by other transactions.
 
-    ``NO KEY UPDATE`` (not ``FOR UPDATE``) because we never change the key: it still
-    excludes concurrent writers, but does not block the ``FOR KEY SHARE`` locks that
-    foreign-key checks take when other transactions insert postings for this account.
+    Every multi-account code path goes through here, giving one global lock order.
     """
     ids = sorted(set(account_ids))
+    await session.execute(_ADVISORY_LOCKS, {"ids": ids})
     stmt = (
         select(accounts)
         .where(accounts.c.id.in_(ids))
