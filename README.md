@@ -203,7 +203,7 @@ Reproduce with `make up && make load` (or `API_WORKERS=1 make up`).
 
 ## Testing strategy
 
-87 tests: 35 unit and property tests that need no Docker, and 52 integration tests
+89 tests: 35 unit and property tests that need no Docker, and 54 integration tests
 against real PostgreSQL 16 and Redis 7. The integration tests use testcontainers
 locally and service containers in CI.
 
@@ -222,6 +222,7 @@ locally and service containers in CI.
     leg order makes this test fail.
   - 20 racing capture/void calls on one hold: exactly one wins.
   - 15 parallel refunds: never more than the original amount.
+  - A hold authorization does not wait on a concurrent write to the destination account.
 - **Idempotency**: replay, payload conflict, stored rejections, and 25 simultaneous
   duplicates yielding exactly one entry.
 - **Outbox**: atomic event writes, broker outage and retry, Redis Stream ordering,

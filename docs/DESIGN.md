@@ -250,8 +250,10 @@ the transaction rolls back completely, including the idempotency claim.
 
 ## 7. Holds (two-phase movement), refunds and reversals
 
-- **Authorize** locks the source (and destination) accounts, checks `available =
-  balance - held`, and increments `held`. The money does not move.
+- **Authorize** locks only the source account, checks `available = balance - held`,
+  and increments `held`. The money does not move. The destination is checked without a
+  lock (the composite FK re-checks it), so many customers authorizing payments to one
+  merchant do not queue on the merchant's row.
 - **Capture** locks the hold row, checks it is pending and unexpired, and posts the
   transfer for the captured amount. In the same entry it releases the full hold
   (`release_held`), so a partial capture frees the remainder at once.
