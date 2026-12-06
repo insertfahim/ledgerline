@@ -285,9 +285,12 @@ runs the handler. A duplicate inserts nothing, the handler is skipped, and the m
 is still acknowledged. Effects are therefore exactly-once even though delivery is not.
 On restart the consumer first re-reads its own unacknowledged messages (id `0`).
 
-**Ordering.** One relay publishes in commit-ish `id` order. With several relays and
-SKIP LOCKED, batches can interleave. Consumers that need per-aggregate order should
-compare the entry's `posted_at` or use one relay (see limitations).
+**Ordering.** Outbox ids follow insert order, not commit order, so globally the stream
+is only roughly ordered. Per account it is ordered with a single relay: two entries
+touching the same account are serialized by its row lock. The second inserts its outbox
+row only after the first has committed, so it gets a higher id and becomes visible
+later. With several relays and SKIP LOCKED, batches can interleave, and consumers that
+need per-account order must handle that (see limitations).
 
 The publisher is a `Protocol` (`outbox/publisher.py`). Kafka, SNS or another broker
 can be added by implementing `publish(messages)`.
