@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     hold_sweep_interval_s: float = Field(default=5.0, gt=0)
     reconcile_interval_s: float = Field(default=60.0, gt=0)
     idempotency_retention_hours: int = Field(default=24, ge=1)
+    maintenance_interval_s: float = Field(default=3_600.0, gt=0)
+    worker_metrics_port: int = Field(default=9100, ge=0, le=65535)
 
 
 @lru_cache(maxsize=1)

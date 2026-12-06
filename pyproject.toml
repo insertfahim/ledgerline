@@ -38,6 +38,7 @@ dev = [
 [project.scripts]
 ledgerline-worker = "ledgerline.worker:main"
 ledgerline-reconcile = "ledgerline.cli:reconcile_main"
+ledgerline-consume = "ledgerline.cli:consume_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
