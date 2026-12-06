@@ -1,8 +1,16 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ledgerline.domain.errors import HoldExpired, InsufficientFunds, InvalidHoldState
+from ledgerline.domain.errors import (
+    CurrencyMismatch,
+    HoldExpired,
+    InsufficientFunds,
+    InvalidHoldState,
+)
 from ledgerline.domain.holds import HoldStatus
 from ledgerline.domain.records import AccountRecord
 from ledgerline.service import holds, transfers
@@ -133,3 +141,48 @@ async def test_expired_holds_are_swept_and_cannot_be_captured(uow: UnitOfWork) -
     assert await uow.run(lambda s: holds.expire_due(s, now=later, limit=10)) == 1
     assert (await uow.run(lambda s: holds.get_hold(s, hold.id))).status is HoldStatus.EXPIRED
     assert await available_of(uow, customer.id) == 10_000
+
+
+async def test_authorize_does_not_lock_the_destination(
+    session_factory: async_sessionmaker[AsyncSession], uow: UnitOfWork
+) -> None:
+    customer, merchant = await _setup(uow)
+    async with session_factory() as other, other.begin():
+        # A concurrent transfer to the merchant holds its row lock (NO KEY UPDATE, as
+        # every ledger write does). The hold's FK check only needs KEY SHARE, which is
+        # compatible, so authorizing must not wait for that transfer.
+        await other.execute(
+            text("SELECT 1 FROM accounts WHERE id = :id FOR NO KEY UPDATE"), {"id": merchant.id}
+        )
+        hold = await asyncio.wait_for(
+            uow.run(
+                lambda s: holds.authorize(
+                    s,
+                    source=customer.id,
+                    destination=merchant.id,
+                    amount=10,
+                    currency="USD",
+                    description=None,
+                    expires_at=None,
+                )
+            ),
+            timeout=3,
+        )
+    assert hold.status is HoldStatus.PENDING
+
+
+async def test_authorize_validates_destination(uow: UnitOfWork) -> None:
+    customer, _ = await _setup(uow)
+    euro = await open_account(uow, "EUR")
+    with pytest.raises(CurrencyMismatch):
+        await uow.run(
+            lambda s: holds.authorize(
+                s,
+                source=customer.id,
+                destination=euro.id,
+                amount=10,
+                currency="USD",
+                description=None,
+                expires_at=None,
+            )
+        )

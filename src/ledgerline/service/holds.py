@@ -9,7 +9,12 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ledgerline.domain.entries import EntryKind, transfer_postings
-from ledgerline.domain.errors import HoldNotFound, ValidationFailed
+from ledgerline.domain.errors import (
+    AccountNotFound,
+    CurrencyMismatch,
+    HoldNotFound,
+    ValidationFailed,
+)
 from ledgerline.domain.holds import HoldStatus, ensure_capturable, ensure_voidable
 from ledgerline.domain.money import validate_currency
 from ledgerline.domain.records import HoldRecord
@@ -35,7 +40,11 @@ async def authorize(
     if source == destination:
         raise ValidationFailed("source and destination must differ")
     validate_currency(currency)
-    locked = await lock_and_verify(session, {source: currency, destination: currency})
+    # Only the source is locked: authorizations to a popular merchant must not
+    # serialize on the merchant's row. The destination is just checked (the composite
+    # FK on holds re-checks existence and currency at INSERT).
+    await _require_account(session, destination, currency)
+    locked = await lock_and_verify(session, {source: currency})
     held_deltas = {source: amount}
     check_funds(locked, {}, held_deltas)
     await accounts_repo.apply_changes(session, {}, held_deltas)
@@ -51,6 +60,14 @@ async def authorize(
     )
     await events.hold_changed(session, hold)
     return hold
+
+
+async def _require_account(session: AsyncSession, account_id: uuid.UUID, currency: str) -> None:
+    account = await accounts_repo.get_account(session, account_id)
+    if account is None:
+        raise AccountNotFound(f"account {account_id} does not exist")
+    if account.currency != currency:
+        raise CurrencyMismatch(f"account {account_id} holds {account.currency}, not {currency}")
 
 
 async def get_hold(session: AsyncSession, hold_id: uuid.UUID) -> HoldRecord:
