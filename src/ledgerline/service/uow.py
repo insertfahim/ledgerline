@@ -19,11 +19,13 @@ log = structlog.get_logger(__name__)
 SERIALIZATION_FAILURE: Final = "40001"
 DEADLOCK_DETECTED: Final = "40P01"
 LOCK_NOT_AVAILABLE: Final = "55P03"
+QUERY_CANCELED: Final = "57014"
 RETRYABLE: Final = frozenset({SERIALIZATION_FAILURE, DEADLOCK_DETECTED})
+OVERLOADED: Final = frozenset({LOCK_NOT_AVAILABLE, QUERY_CANCELED})
 
 
 class ServiceBusy(Exception):
-    """A lock could not be acquired within ``lock_timeout``; the client should retry."""
+    """``lock_timeout`` or ``statement_timeout`` fired; the client should retry later."""
 
 
 def sqlstate(exc: DBAPIError) -> str | None:
@@ -52,8 +54,8 @@ class UnitOfWork:
                     return await fn(session)
             except DBAPIError as exc:
                 state = sqlstate(exc)
-                if state == LOCK_NOT_AVAILABLE:
-                    raise ServiceBusy("timed out waiting for a row lock") from exc
+                if state in OVERLOADED:
+                    raise ServiceBusy("database timeout (lock or statement); retry") from exc
                 if state not in RETRYABLE or attempt >= self._retries:
                     raise
                 attempt += 1
