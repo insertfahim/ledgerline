@@ -14,6 +14,7 @@ COPY --from=build /wheels /wheels
 RUN pip install /wheels/*.whl && rm -rf /wheels
 COPY alembic.ini ./
 COPY migrations ./migrations
+COPY docker/start-api.sh /usr/local/bin/start-api
 USER ledgerline
 EXPOSE 8000
-CMD ["uvicorn", "ledgerline.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+CMD ["start-api"]

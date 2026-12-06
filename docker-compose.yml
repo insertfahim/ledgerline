@@ -39,6 +39,14 @@ services:
 
   api:
     <<: *app
+    environment:
+      LEDGERLINE_DATABASE_URL: postgresql+asyncpg://ledgerline:ledgerline@postgres:5432/ledgerline
+      LEDGERLINE_REDIS_URL: redis://redis:6379/0
+      LEDGERLINE_LOG_LEVEL: ${LEDGERLINE_LOG_LEVEL:-INFO}
+      LEDGERLINE_DB_POOL_SIZE: "10"
+      LEDGERLINE_DB_MAX_OVERFLOW: "5"
+      WEB_CONCURRENCY: ${API_WORKERS:-4}
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
     ports: ["8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
