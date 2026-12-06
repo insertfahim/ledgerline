@@ -39,7 +39,7 @@ flowchart LR
     repos -- "one transaction:<br/>idempotency key + locks + balances +<br/>entry + postings + outbox row" --> pg[(PostgreSQL<br/>triggers + constraints)]
 
     subgraph worker [Worker]
-        relay[outbox relay] 
+        relay[outbox relay]
         sweeper[hold expiry]
         recon[reconciliation]
         purge[retention]
