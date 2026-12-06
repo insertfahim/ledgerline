@@ -49,6 +49,8 @@ src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "ASYNC", "RUF", "PT", "C4", "RET"]
+# Domain errors read as business outcomes (InsufficientFunds), not "*Error".
+ignore = ["N818"]
 
 [tool.mypy]
 python_version = "3.12"
