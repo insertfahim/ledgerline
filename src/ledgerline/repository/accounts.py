@@ -6,7 +6,8 @@ import uuid
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 
-from sqlalchemy import RowMapping, func, insert, select, update
+from sqlalchemy import BigInteger, RowMapping, column, func, insert, select, update, values
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ledgerline.domain.records import AccountRecord
@@ -49,14 +50,23 @@ async def get_account(session: AsyncSession, account_id: uuid.UUID) -> AccountRe
 async def lock_accounts(
     session: AsyncSession, account_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, AccountRecord]:
-    """``SELECT ... FOR UPDATE`` the accounts, acquiring row locks in ascending id order.
+    """``SELECT ... FOR NO KEY UPDATE`` the accounts, locking rows in ascending id order.
 
     Postgres places the LockRows node above the Sort, so rows are locked in ``ORDER BY``
     order. Every code path that locks several accounts goes through here, which gives a
     single global lock order and therefore no lock-order deadlocks between transfers.
+
+    ``NO KEY UPDATE`` (not ``FOR UPDATE``) because we never change the key: it still
+    excludes concurrent writers, but does not block the ``FOR KEY SHARE`` locks that
+    foreign-key checks take when other transactions insert postings for this account.
     """
     ids = sorted(set(account_ids))
-    stmt = select(accounts).where(accounts.c.id.in_(ids)).order_by(accounts.c.id).with_for_update()
+    stmt = (
+        select(accounts)
+        .where(accounts.c.id.in_(ids))
+        .order_by(accounts.c.id)
+        .with_for_update(key_share=True)
+    )
     rows = (await session.execute(stmt)).mappings().all()
     return {row["id"]: _to_record(row) for row in rows}
 
@@ -66,18 +76,29 @@ async def apply_changes(
     balance_deltas: Mapping[uuid.UUID, int],
     held_deltas: Mapping[uuid.UUID, int],
 ) -> None:
-    """Apply signed balance/held deltas. Caller must already hold the row locks."""
-    for account_id in sorted(set(balance_deltas) | set(held_deltas)):
-        stmt = (
-            update(accounts)
-            .where(accounts.c.id == account_id)
-            .values(
-                balance=accounts.c.balance + balance_deltas.get(account_id, 0),
-                held=accounts.c.held + held_deltas.get(account_id, 0),
-                updated_at=func.now(),
-            )
+    """Apply signed balance/held deltas in one statement. Caller must hold the row locks."""
+    rows = [
+        (account_id, balance_deltas.get(account_id, 0), held_deltas.get(account_id, 0))
+        for account_id in sorted(set(balance_deltas) | set(held_deltas))
+    ]
+    if not rows:
+        return
+    deltas = values(
+        column("id", UUID(as_uuid=True)),
+        column("balance_delta", BigInteger),
+        column("held_delta", BigInteger),
+        name="deltas",
+    ).data(rows)
+    stmt = (
+        update(accounts)
+        .where(accounts.c.id == deltas.c.id)
+        .values(
+            balance=accounts.c.balance + deltas.c.balance_delta,
+            held=accounts.c.held + deltas.c.held_delta,
+            updated_at=func.now(),
         )
-        await session.execute(stmt)
+    )
+    await session.execute(stmt)
 
 
 async def balance_as_of(session: AsyncSession, account_id: uuid.UUID, as_of: datetime) -> int:
