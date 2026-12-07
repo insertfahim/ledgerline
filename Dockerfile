@@ -15,6 +15,7 @@ RUN pip install /wheels/*.whl && rm -rf /wheels
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY docker/start-api.sh /usr/local/bin/start-api
+COPY docker/start-demo.sh /usr/local/bin/start-demo
 USER ledgerline
 EXPOSE 8000
 CMD ["start-api"]
