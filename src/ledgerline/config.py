@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     idempotency_retention_hours: int = Field(default=24, ge=1)
     maintenance_interval_s: float = Field(default=3_600.0, gt=0)
     worker_metrics_port: int = Field(default=9100, ge=0, le=65535)
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_asyncpg_driver(cls, url: str) -> str:
+        """Accept the plain ``postgres://`` / ``postgresql://`` URLs hosting providers hand out."""
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+asyncpg://" + url.removeprefix(prefix)
+        return url
 
 
 @lru_cache(maxsize=1)
