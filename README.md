@@ -9,6 +9,8 @@ safe under concurrency, with every invariant enforced in code and again in Postg
 [![Checked with mypy](https://img.shields.io/badge/mypy-strict-blue.svg)](https://mypy-lang.org/)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
+**▶ Live API:** [ledgerline-wcjx.onrender.com/docs](https://ledgerline-wcjx.onrender.com/docs) (interactive OpenAPI docs; free tier runs API + outbox worker in one container via `docker/start-demo.sh`, and the first request after idle can take ~50s)
+
 FastAPI, SQLAlchemy 2 (async, asyncpg), PostgreSQL 16, Redis Streams, Alembic,
 pydantic v2, structlog, Prometheus, pytest with Hypothesis and testcontainers.
 
